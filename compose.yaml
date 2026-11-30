@@ -3,8 +3,10 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+    env_file:
+      - ./apps/api/src/.env
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       PORT: 3001
       DATABASE_URL: 'postgresql://bears:bears_local@db:5432/bears'
     expose:

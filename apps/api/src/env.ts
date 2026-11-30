@@ -14,6 +14,7 @@ const envSchema = z.object({
     .string()
     .url()
     .regex(/^postgres(?:ql)?:\/\//),
+  SESSION_SECRET: z.string().min(32),
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:5173')

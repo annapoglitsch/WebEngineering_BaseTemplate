@@ -9,7 +9,9 @@ import {
   validatorCompiler,
 } from '@fastify/type-provider-zod';
 import type { z } from 'zod';
-
+import fastifyCookie from '@fastify/cookie';
+import fastifySession from '@fastify/session';
+import type { createSessionStore } from './sessionStore.js';
 import { ApiError, NotFoundError } from './errors/upStreamErrors.js';
 import type { BearRepository } from './repositories/bearRepository.js';
 import type { CommentRepository } from './repositories/commentRepository.js';
@@ -29,6 +31,9 @@ declare module 'fastify' {
   interface FastifyInstance {
     repos: Repositories;
   }
+  interface Session {
+    userId?: string;
+  }
 }
 
 interface BuildAppOptions {
@@ -36,6 +41,9 @@ interface BuildAppOptions {
   allowedOrigins: string[];
   checkReadiness: () => Promise<void>;
   logger?: boolean;
+  sessionStore: ReturnType<typeof createSessionStore>;
+  sessionSecret: string;
+  secureCookies: boolean;
 }
 
 function createProblem(
@@ -60,6 +68,9 @@ export async function buildApp({
   repos,
   allowedOrigins,
   checkReadiness,
+  sessionStore,
+  sessionSecret,
+  secureCookies,
   logger = false,
 }: BuildAppOptions) {
   const fastify = Fastify({
@@ -68,6 +79,22 @@ export async function buildApp({
   });
 
   fastify.decorate('repos', repos);
+
+  await fastify.register(fastifyCookie);
+
+  await fastify.register(fastifySession, {
+    secret: sessionSecret,
+    cookieName: 'sid',
+    store: sessionStore,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: secureCookies,
+      path: '/',
+      maxAge: 8 * 60 * 60 * 1000,
+    },
+  });
 
   fastify.setValidatorCompiler(validatorCompiler);
   fastify.setSerializerCompiler(serializerCompiler);

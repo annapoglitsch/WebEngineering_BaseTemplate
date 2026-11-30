@@ -4,6 +4,7 @@ import { env } from './env.js';
 import { createDrizzleBearRepository } from './repositories/drizzleBearRepository.js';
 import { createDrizzleCommentRepository } from './repositories/drizzleCommentRepository.js';
 import { createDrizzleUserRepository } from './repositories/drizzleUserRepository.js';
+import { createSessionStore } from './sessionStore.js';
 
 const app = await buildApp({
   repos: {
@@ -15,6 +16,9 @@ const app = await buildApp({
   checkReadiness: async () => {
     await pool.query('SELECT 1');
   },
+  sessionStore: createSessionStore(pool),
+  sessionSecret: env.SESSION_SECRET,
+  secureCookies: env.NODE_ENV === 'production',
   logger: true,
 });
 
