@@ -25,6 +25,7 @@ export const comments = pgTable(
       .notNull()
       .references(() => bears.id, { onDelete: 'cascade' }),
     author: text('author').notNull(),
+    authorId: uuid('author_id').references(() => users.id),
     text: text('text').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()

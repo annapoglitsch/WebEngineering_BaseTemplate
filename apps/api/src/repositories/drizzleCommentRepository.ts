@@ -8,6 +8,7 @@ const commentFields = {
   id: comments.id,
   bearId: comments.bearId,
   author: comments.author,
+  authorId: comments.authorId,
   text: comments.text,
 };
 
@@ -25,15 +26,28 @@ export function createDrizzleCommentRepository(
       return rows.map((row) => CommentSchema.parse(row));
     },
 
-    async create(bearId, input) {
+    async create(bearId, authorId, input) {
       const [row] = await database
         .insert(comments)
-        .values({ bearId, author: input.author, text: input.text })
+        .values({
+          bearId,
+          authorId,
+          author: input.author,
+          text: input.text,
+        })
         .returning(commentFields);
 
       return CommentSchema.parse(row);
     },
+    async findById(commentId) {
+      const [row] = await database
+        .select(commentFields)
+        .from(comments)
+        .where(eq(comments.id, commentId))
+        .limit(1);
 
+      return row ? CommentSchema.parse(row) : null;
+    },
     async deleteById(commentId) {
       const deleted = await database
         .delete(comments)

@@ -1,13 +1,13 @@
 import { useEffect, useState, type FormEvent, type JSX } from 'react';
 import { RegisterForm } from './RegisterForm';
 
-interface CurrentUser {
+export interface CurrentUser {
   id: string;
   email: string;
   role: string;
 }
 
-async function loadCurrentUser(
+export async function loadCurrentUser(
   signal?: AbortSignal
 ): Promise<CurrentUser | null> {
   const response = await fetch('/api/auth/me', {

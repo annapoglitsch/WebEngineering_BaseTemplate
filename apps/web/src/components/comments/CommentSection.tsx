@@ -1,9 +1,8 @@
-import type { JSX } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type JSX } from 'react';
+import { loadCurrentUser, type CurrentUser } from '../auth/AccountPanel';
 import { CommentForm } from './CommentForm';
 import { CommentList } from './CommentList';
 import type { Comment } from './types.ts';
-import { API_BASE_URL } from '../../api';
 
 interface CommentSectionProps {
   searchTerm: string;
@@ -28,23 +27,35 @@ export function CommentSection({
 }: CommentSectionProps): JSX.Element {
   const [comments, setComments] = useState<Comment[]>([]);
   const [showComments, setShowComments] = useState(false);
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const commentsUrl = `/api/bears/${encodeURIComponent(bearId)}/comments`;
+
   useEffect(() => {
-    if (!showComments) {
-      return;
-    }
+    if (!showComments) return;
 
     const controller = new AbortController();
+    const { signal } = controller;
+
+    setError(null);
+    setCurrentUser(null);
+    setComments([]);
+
+    async function checkSession(): Promise<void> {
+      try {
+        const user = await loadCurrentUser(signal);
+        if (!signal.aborted) setCurrentUser(user);
+      } catch {
+        if (!signal.aborted) {
+          setError('Der Anmeldestatus konnte nicht geladen werden.');
+        }
+      }
+    }
 
     async function loadComments(): Promise<void> {
       try {
-        setError(null);
-
-        const response = await fetch(
-          `${API_BASE_URL}/api/bears/${encodeURIComponent(bearId)}/comments`,
-          { signal: controller.signal }
-        );
+        const response = await fetch(commentsUrl, { signal });
 
         if (!response.ok) {
           throw new Error(
@@ -53,38 +64,36 @@ export function CommentSection({
         }
 
         const data: Comment[] = await response.json();
-        setComments(data);
+        if (!signal.aborted) setComments(data);
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') {
-          return;
+        if (!signal.aborted) {
+          setError(
+            error instanceof Error
+              ? error.message
+              : 'Comments could not be loaded.'
+          );
         }
-
-        setError(
-          error instanceof Error
-            ? error.message
-            : 'Comments could not be loaded.'
-        );
       }
     }
 
+    void checkSession();
     void loadComments();
 
-    return () => {
-      controller.abort();
-    };
-  }, [bearId, showComments]);
+    return () => controller.abort();
+  }, [commentsUrl, showComments]);
 
-  const addComment = async (author: string, text: string): Promise<void> => {
-    const response = await fetch(
-      `${API_BASE_URL}/api/bears/${encodeURIComponent(bearId)}/comments`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ author, text }),
-      }
-    );
+  async function addComment(author: string, text: string): Promise<void> {
+    const response = await fetch(commentsUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ author, text }),
+    });
+
+    if (response.status === 401) {
+      setCurrentUser(null);
+      setError('Bitte melde dich erneut an, um zu kommentieren.');
+      return;
+    }
 
     if (!response.ok) {
       throw new Error(
@@ -93,18 +102,21 @@ export function CommentSection({
     }
 
     const newComment: Comment = await response.json();
+    setComments((current) => [...current, newComment]);
+  }
 
-    setComments((currentComments) => [...currentComments, newComment]);
-  };
-
-  const removeComment = async (commentId: string): Promise<void> => {
+  async function removeComment(commentId: string): Promise<void> {
     try {
       setError(null);
 
       const response = await fetch(
-        `${API_BASE_URL}/api/comments/${encodeURIComponent(commentId)}`,
+        `/api/comments/${encodeURIComponent(commentId)}`,
         { method: 'DELETE' }
       );
+
+      if (response.status === 401) {
+        setCurrentUser(null);
+      }
 
       if (!response.ok) {
         throw new Error(
@@ -112,23 +124,22 @@ export function CommentSection({
         );
       }
 
-      setComments((currentComments) =>
-        currentComments.filter((comment) => comment.id !== commentId)
+      setComments((current) =>
+        current.filter((comment) => comment.id !== commentId)
       );
     } catch (error) {
       setError(
         error instanceof Error ? error.message : 'Comment could not be deleted.'
       );
     }
-  };
+  }
 
   return (
     <section>
       <button
         type="button"
-        onClick={() => {
-          setShowComments((visible) => !visible);
-        }}
+        aria-expanded={showComments}
+        onClick={() => setShowComments((visible) => !visible)}
       >
         {showComments ? 'Hide comment' : 'Show comment'}
       </button>
@@ -136,10 +147,13 @@ export function CommentSection({
       {showComments && (
         <div className="comment-wrapper">
           {error && <p role="alert">{error}</p>}
-          <CommentForm onAddComment={addComment} />
+
+          {currentUser && <CommentForm onAddComment={addComment} />}
+
           <CommentList
             comments={comments}
             searchTerm={searchTerm}
+            currentUser={currentUser}
             onDelete={removeComment}
           />
         </div>

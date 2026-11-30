@@ -12,16 +12,20 @@ export function createInMemoryCommentRepository(): CommentRepository {
       );
     },
 
-    async create(bearId, input) {
+    async create(bearId, authorId, input) {
       const comment = CommentSchema.parse({
         id: randomUUID(),
         bearId,
+        authorId,
         author: input.author,
         text: input.text,
       });
 
       comments.set(comment.id, comment);
       return comment;
+    },
+    async findById(commentId) {
+      return comments.get(commentId) ?? null;
     },
 
     async deleteById(commentId) {

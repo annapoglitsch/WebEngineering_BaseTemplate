@@ -6,6 +6,11 @@ type CreateComment = z.infer<typeof CreateCommentSchema>;
 
 export interface CommentRepository {
   listByBear(bearId: string): Promise<Comment[]>;
-  create(bearId: string, input: CreateComment): Promise<Comment>;
+  create(
+    bearId: string,
+    authorId: string,
+    input: CreateComment
+  ): Promise<Comment>;
   deleteById(commentId: string): Promise<boolean>;
+  findById(commentId: string): Promise<Comment | null>;
 }

@@ -9,6 +9,7 @@ export const CommentSchema = z.object({
   id: z.string().uuid(),
   bearId: z.string().min(1),
   author: z.string().min(1).max(50),
+  authorId: z.string().uuid().nullable(),
   text: z.string().min(1).max(1000),
 });
 
