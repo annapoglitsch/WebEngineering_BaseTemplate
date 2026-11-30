@@ -1,16 +1,38 @@
-import { app } from './app.js';
+import { buildApp } from './app.js';
+import { db, pool } from './db.js';
 import { env } from './env.js';
+import { createDrizzleBearRepository } from './repositories/drizzleBearRepository.js';
+import { createDrizzleCommentRepository } from './repositories/drizzleCommentRepository.js';
+import { createDrizzleUserRepository } from './repositories/drizzleUserRepository.js';
 
-const start = async (): Promise<void> => {
-  try {
-    await app.listen({
-      port: env.PORT,
-      host: '0.0.0.0',
-    });
-  } catch (error) {
-    app.log.error(error);
-    process.exit(1);
-  }
-};
+const app = await buildApp({
+  repos: {
+    bears: createDrizzleBearRepository(db),
+    comments: createDrizzleCommentRepository(db),
+    users: createDrizzleUserRepository(db),
+  },
+  allowedOrigins: env.CORS_ORIGINS,
+  checkReadiness: async () => {
+    await pool.query('SELECT 1');
+  },
+  logger: true,
+});
 
-void start();
+pool.on('error', (err) => {
+  app.log.warn({ err }, 'Idle PostgreSQL connection failed');
+});
+
+app.addHook('onClose', async () => {
+  await pool.end();
+});
+
+try {
+  await app.listen({
+    port: env.PORT,
+    host: '0.0.0.0',
+  });
+} catch (error) {
+  app.log.error(error);
+  await app.close();
+  process.exitCode = 1;
+}

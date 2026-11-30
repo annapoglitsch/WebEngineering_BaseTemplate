@@ -6,6 +6,7 @@ import { BearSection } from './components/bear/BearSection';
 import { CommentSection } from './components/comments/CommentSection';
 import { BearDetails } from './components/bear/BearDetail';
 import { highlightText } from './components/search/HighlightText';
+import { RegisterForm } from './components/auth/RegisterForm.tsx';
 
 function App(): JSX.Element {
   const [searchTerm, setSearchTerm] = useState('');
@@ -210,6 +211,7 @@ function App(): JSX.Element {
         </article>
 
         <div className="secondary">
+          <RegisterForm />
           <h2>Related</h2>
 
           <ul>

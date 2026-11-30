@@ -1,65 +1,42 @@
 import Fastify from 'fastify';
-import { ApiError, NotFoundError } from './errors/upStreamErrors.js';
-import { bearRoutes } from './routes/bears.js';
-import { commentRoutes } from './routes/comments.js';
 import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import {
+  hasZodFastifySchemaValidationErrors,
   jsonSchemaTransform,
   serializerCompiler,
   validatorCompiler,
 } from '@fastify/type-provider-zod';
-import { ProblemDetailsSchema } from './schemas/problem.js';
-import { z } from 'zod';
-import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
-import { env } from './env.js';
-import { pool } from './db.js';
+import type { z } from 'zod';
 
-const fastify = Fastify({
-  logger: true,
-  requestIdHeader: 'x-request-id',
-});
+import { ApiError, NotFoundError } from './errors/upStreamErrors.js';
+import type { BearRepository } from './repositories/bearRepository.js';
+import type { CommentRepository } from './repositories/commentRepository.js';
+import type { UserRepository } from './repositories/userRepository.js';
+import { authRoutes } from './routes/auth.js';
+import { bearRoutes } from './routes/bears.js';
+import { commentRoutes } from './routes/comments.js';
+import type { ProblemDetailsSchema } from './schemas/problem.js';
 
-pool.on('error', (err) => {
-  fastify.log.warn({ err }, 'Idle PostgreSQL connection failed');
-});
+interface Repositories {
+  bears: BearRepository;
+  comments: CommentRepository;
+  users: UserRepository;
+}
 
-fastify.addHook('onClose', async () => {
-  await pool.end();
-});
+declare module 'fastify' {
+  interface FastifyInstance {
+    repos: Repositories;
+  }
+}
 
-fastify.setValidatorCompiler(validatorCompiler);
-fastify.setSerializerCompiler(serializerCompiler);
-
-const allowedOrigins = env.CORS_ORIGINS;
-
-await fastify.register(cors, {
-  origin: allowedOrigins,
-  methods: ['GET', 'POST', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'x-request-id'],
-  exposedHeaders: ['location', 'x-request-id'],
-  credentials: false,
-  maxAge: 600,
-});
-
-await fastify.register(swagger, {
-  openapi: {
-    openapi: '3.1.0',
-    info: {
-      title: 'Bear API',
-      version: '0.1.0',
-    },
-    components: {
-      schemas: {},
-    },
-  },
-  transform: jsonSchemaTransform,
-});
-
-await fastify.register(swaggerUi, {
-  routePrefix: '/api/docs',
-});
+interface BuildAppOptions {
+  repos: Repositories;
+  allowedOrigins: string[];
+  checkReadiness: () => Promise<void>;
+  logger?: boolean;
+}
 
 function createProblem(
   request: { id: string; url: string },
@@ -79,93 +56,139 @@ function createProblem(
   };
 }
 
-fastify.addHook('onRequest', async (request, reply) => {
-  reply.header('x-request-id', request.id);
-});
+export async function buildApp({
+  repos,
+  allowedOrigins,
+  checkReadiness,
+  logger = false,
+}: BuildAppOptions) {
+  const fastify = Fastify({
+    logger,
+    requestIdHeader: 'x-request-id',
+  });
 
-fastify.setErrorHandler((error, request, reply) => {
-  request.log.error({ err: error, requestId: request.id }, 'Request failed');
-  if (hasZodFastifySchemaValidationErrors(error)) {
-    const errors = error.validation.map((issue) => ({
-      field: issue.instancePath || 'body',
-      message: issue.message ?? 'Invalid value',
-    }));
+  fastify.decorate('repos', repos);
+
+  fastify.setValidatorCompiler(validatorCompiler);
+  fastify.setSerializerCompiler(serializerCompiler);
+
+  await fastify.register(cors, {
+    origin: allowedOrigins,
+    methods: ['GET', 'POST', 'DELETE'],
+    allowedHeaders: ['Content-Type', 'x-request-id'],
+    exposedHeaders: ['location', 'x-request-id'],
+    credentials: false,
+    maxAge: 600,
+  });
+
+  await fastify.register(swagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: {
+        title: 'Bear API',
+        version: '0.1.0',
+      },
+      components: {
+        schemas: {},
+      },
+    },
+    transform: jsonSchemaTransform,
+  });
+
+  await fastify.register(swaggerUi, {
+    routePrefix: '/api/docs',
+  });
+
+  fastify.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+  });
+
+  fastify.setErrorHandler((error, request, reply) => {
+    request.log.error({ err: error, requestId: request.id }, 'Request failed');
+
+    if (hasZodFastifySchemaValidationErrors(error)) {
+      const errors = error.validation.map((issue) => ({
+        field: issue.instancePath || 'body',
+        message: issue.message ?? 'Invalid value',
+      }));
+
+      const problem = createProblem(
+        request,
+        400,
+        'Bad Request',
+        'Request validation failed.',
+        errors
+      );
+
+      return reply.code(400).type('application/problem+json').send(problem);
+    }
+
+    if (error instanceof ApiError) {
+      const problem = createProblem(
+        request,
+        error.statusCode,
+        error.title,
+        error.message,
+        error.errors
+      );
+
+      return reply
+        .code(error.statusCode)
+        .type('application/problem+json')
+        .send(problem);
+    }
 
     const problem = createProblem(
       request,
-      400,
-      'Bad Request',
-      'Request validation failed.',
-      errors
+      500,
+      'Internal Server Error',
+      'An unexpected error occurred.'
     );
 
-    return reply.code(400).type('application/problem+json').send(problem);
-  }
-  if (error instanceof ApiError) {
+    return reply.code(500).type('application/problem+json').send(problem);
+  });
+
+  fastify.setNotFoundHandler((request, reply) => {
+    const error = new NotFoundError('The requested resource was not found.');
     const problem = createProblem(
       request,
       error.statusCode,
       error.title,
-      error.message,
-      error.errors
+      error.message
     );
 
     return reply
       .code(error.statusCode)
       .type('application/problem+json')
       .send(problem);
-  }
+  });
 
-  const problem = createProblem(
-    request,
-    500,
-    'Internal Server Error',
-    'An unexpected error occurred.'
-  );
+  fastify.get('/health', async () => ({
+    statusCode: 200,
+    status: 'ok',
+    version: '1.0.0',
+    uptime: process.uptime(),
+  }));
 
-  return reply.code(500).type('application/problem+json').send(problem);
-});
+  fastify.get('/health/ready', async (request, reply) => {
+    try {
+      await checkReadiness();
+    } catch {
+      return reply.code(503).type('application/problem+json').send({
+        type: 'about:blank',
+        title: 'Service Unavailable',
+        status: 503,
+        detail: 'The database is temporarily unavailable.',
+        instance: request.url,
+      });
+    }
 
-fastify.setNotFoundHandler((request, reply) => {
-  const error = new NotFoundError('The requested resource was not found.');
+    return { status: 'ready' };
+  });
 
-  const problem = createProblem(
-    request,
-    error.statusCode,
-    error.title,
-    error.message
-  );
+  await fastify.register(bearRoutes);
+  await fastify.register(commentRoutes);
+  await fastify.register(authRoutes);
 
-  return reply
-    .code(error.statusCode)
-    .type('application/problem+json')
-    .send(problem);
-});
-
-fastify.get('/health', async () => ({
-  statusCode: 200,
-  status: 'ok',
-  version: '1.0.0',
-  uptime: process.uptime(),
-}));
-
-fastify.get('/health/ready', async (request, reply) => {
-  try {
-    await pool.query('SELECT 1');
-  } catch {
-    return reply.code(503).type('application/problem+json').send({
-      type: 'about:blank',
-      title: 'Service Unavailable',
-      status: 503,
-      detail: 'The database is temporarily unavailable.',
-      instance: request.url,
-    });
-  }
-
-  return { status: 'ready' };
-});
-
-await fastify.register(bearRoutes);
-await fastify.register(commentRoutes);
-
-export { fastify as app };
+  return fastify;
+}

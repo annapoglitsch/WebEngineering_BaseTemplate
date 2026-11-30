@@ -1,5 +1,4 @@
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
-import { listBearsFromDb, fetchBearById } from '../services/bearService.js';
 import { NotFoundError } from '../errors/upStreamErrors.js';
 import { BearId, BearSchema, BearsSchema } from '../schemas/bear.js';
 import { z } from 'zod';
@@ -19,7 +18,7 @@ export const bearRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async () => {
-      return await listBearsFromDb();
+      return app.repos.bears.list();
     }
   );
 
@@ -40,7 +39,7 @@ export const bearRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request) => {
-      const bear = await fetchBearById(request.params.id);
+      const bear = await app.repos.bears.findById(request.params.id);
 
       if (!bear) {
         throw new NotFoundError('Bear not found');

@@ -1,14 +1,8 @@
 import type { FastifyPluginAsyncZod } from '@fastify/type-provider-zod';
 import { z } from 'zod';
-import { CreateCommentSchema, CommentSchema } from '../schemas/comment.js';
 import { NotFoundError } from '../errors/upStreamErrors.js';
 import { BearId } from '../schemas/bear.js';
-import {
-  createComment,
-  deleteComment,
-  getCommentsByBearId,
-} from '../services/commentService.js';
-import { fetchBearById } from '../services/bearService.js';
+import { CreateCommentSchema, CommentSchema } from '../schemas/comment.js';
 import { ProblemDetailsSchema } from '../schemas/problem.js';
 
 export const commentRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -27,13 +21,13 @@ export const commentRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request) => {
-      const bear = await fetchBearById(request.params.id);
+      const bear = await app.repos.bears.findById(request.params.id);
 
       if (!bear) {
         throw new NotFoundError('Bear not found');
       }
 
-      return getCommentsByBearId(request.params.id);
+      return app.repos.comments.listByBear(request.params.id);
     }
   );
 
@@ -54,13 +48,16 @@ export const commentRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request, reply) => {
-      const bear = await fetchBearById(request.params.id);
+      const bear = await app.repos.bears.findById(request.params.id);
 
       if (!bear) {
         throw new NotFoundError('Bear not found');
       }
 
-      const comment = createComment(request.params.id, request.body);
+      const comment = await app.repos.comments.create(
+        request.params.id,
+        request.body
+      );
 
       return reply
         .code(201)
@@ -84,7 +81,9 @@ export const commentRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (request, reply) => {
-      const deleted = deleteComment(request.params.commentId);
+      const deleted = await app.repos.comments.deleteById(
+        request.params.commentId
+      );
 
       if (!deleted) {
         throw new NotFoundError('Comment not found');
